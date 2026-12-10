@@ -1,0 +1,213 @@
+{
+  "sources": [
+    {"name": "Reddit", "status": "fixture", "detail": "Сохранены ветки и ключевые комментарии."},
+    {"name": "YouTube", "status": "fixture", "detail": "Сохранено описание ролика Game Hydro от 8 декабря."},
+    {"name": "X", "status": "fixture", "detail": "В сохранённой выборке нет постов X. Площадка не проверялась."},
+    {"name": "Игровые сайты", "status": "fixture", "detail": "Сохранены материалы Butcher Hero Wiki и pup10."}
+  ],
+  "items": [
+    {
+      "source": "Reddit",
+      "kind": "discussion",
+      "topic": "event-accessories",
+      "title": "Got 15,000 free gems (legit way) - what now?",
+      "url": "https://www.reddit.com/r/ButcherHero_HooknChew/comments/1yh2qj7/got_15000_free_gems_legit_way_what_now/",
+      "author": "u/Interesting_Can1497",
+      "published_at": "2026-12-10",
+      "content_level": "excerpt",
+      "text": "A Butcher Hero player reports earning 15,000 gems from playing other games on iOS and asks what to buy after getting their first amulet.",
+      "links": [
+        {
+          "url": "https://www.reddit.com/r/ButcherHero_HooknChew/comments/1yh2qj7/comment/19tvszylmtuck/",
+          "title": "Совет начать с Crystal Jar или Gem Ring",
+          "author": "u/East_Pangolin8931",
+          "published_at": "2026-12-10",
+          "text": "Recommends spending 3,000 gems on one event accessory, then opening a second slot after obtaining both."
+        },
+        {
+          "url": "https://www.reddit.com/r/ButcherHero_HooknChew/comments/1yh2qj7/comment/19tvt63wehfxc/",
+          "title": "Совет собрать аксессуары под разные события",
+          "author": "u/Outrageous-Machine-5",
+          "published_at": "2026-12-10",
+          "text": "Recommends collecting several event accessories and swapping Star Compass and Crystal Jar depending on the event."
+        }
+      ],
+      "demo_summary": {
+        "title": "На что потратить первые гемы",
+        "summary": "Игрок рассказал, что получил 15 тысяч гемов за задания в других играх на iOS. В ответах советуют начать с Crystal Jar или Gem Ring. Дальше подходы расходятся: открыть второй слот под оба предмета или собрать несколько аксессуаров и менять их под события.",
+        "addition": "Участники предложили два порядка покупки аксессуаров после получения первого амулета.",
+        "claims": [
+          {"kind": "report", "text": "15 тысяч гемов — результат, о котором сообщил один игрок.", "link_ids": [0]},
+          {"kind": "opinion", "text": "Выбор второго слота или сменных комплектов зависит от того, какие события игрок проходит чаще.", "link_ids": [1, 2]}
+        ]
+      }
+    },
+    {
+      "source": "Игровые сайты",
+      "kind": "guide",
+      "topic": "crystal-pass",
+      "title": "Butcher Hero Crystal Pass — Is It Worth It?",
+      "url": "https://butcher-hero.wiki/guides/crystal-pass/",
+      "author": "Butcher Hero Wiki",
+      "published_at": "2026-12-10",
+      "date_basis": "updated",
+      "content_level": "full",
+      "text": "The Butcher Hero fan guide compares the thirty-day Demonic Forge boosts from Crystal Pass with permanent geode and enchant nodes. It recommends unlocking the Forge and starting with permanent nodes before considering the pass.",
+      "demo_summary": {
+        "title": "Как Crystal Pass влияет на кузницу",
+        "summary": "Фанатская вики сравнила временные бонусы пропуска с постоянными улучшениями Древа душ. Авторы советуют сначала открыть Демоническую кузницу и улучшить вместимость и скорость появления жеод. Пропуск они предлагают рассматривать, если уже есть задача на ближайшие 30 дней.",
+        "addition": "В гайде есть таблица условий, при которых временное ускорение может быть полезно.",
+        "claims": [
+          {"kind": "opinion", "text": "Приоритет постоянных улучшений — рекомендация авторов гайда.", "link_ids": [0]}
+        ]
+      }
+    },
+    {
+      "source": "Игровые сайты",
+      "kind": "guide",
+      "topic": "soul-tree-priorities",
+      "title": "What to Upgrade First in Butcher Hero",
+      "url": "https://butcher-hero.wiki/guides/what-to-upgrade-first/",
+      "author": "Butcher Hero Wiki",
+      "published_at": "2026-12-10",
+      "date_basis": "updated",
+      "content_level": "full",
+      "text": "The independent guide proposes a Butcher Hero Soul Tree purchase order after Legendary Dragon: soul and item drops, item timers and Island Stat Drop before late enhancements and Boss Tower counters.",
+      "demo_summary": {
+        "title": "Порядок прокачки Древа душ",
+        "summary": "Авторы гайда советуют после Легендарного дракона сначала усилить добычу душ и предметов. Улучшения Башни боссов стоит покупать, когда билеты или прохождение этажей начинают ограничивать прогресс.",
+        "addition": "Авторы указали стоимость ранних улучшений в эпических душах.",
+        "claims": [
+          {"kind": "opinion", "text": "Ранние вложения в добычу эффективнее узких боевых улучшений на регулярно зачищаемых островах, по оценке авторов.", "link_ids": [0]}
+        ]
+      }
+    },
+    {
+      "source": "Reddit",
+      "kind": "discussion",
+      "topic": "crystal-golems",
+      "title": "Any way to make crystal golem spawn faster?",
+      "url": "https://www.reddit.com/r/ButcherHero_HooknChew/comments/1ygoaju/any_way_to_make_crystal_golem_spawn_faster/",
+      "author": "u/yanivsadi",
+      "published_at": "2026-12-09",
+      "content_level": "excerpt",
+      "text": "A Butcher Hero player asks whether crystal golems can spawn faster without paying because their current pace is too slow to earn a mythic weapon.",
+      "links": [
+        {
+          "url": "https://www.reddit.com/r/ButcherHero_HooknChew/comments/1ygoaju/comment/19tv0uxihws6a/",
+          "title": "Обычного появления големов не хватает",
+          "author": "u/East_Pangolin8931",
+          "published_at": "2026-12-09",
+          "text": "The commenter says they cannot reach mythic rewards with natural spawns during a two-hour event."
+        },
+        {
+          "url": "https://www.reddit.com/r/ButcherHero_HooknChew/comments/1ygoaju/comment/19tv3xkld5m03/",
+          "title": "Долгий путь без покупок",
+          "author": "u/TrogdorV2",
+          "published_at": "2026-12-09",
+          "text": "Points to a free-to-play plan that takes longer than two to three days."
+        },
+        {
+          "url": "https://www.reddit.com/r/ButcherHero_HooknChew/comments/1ygoaju/comment/19tv4ag0fqye9/",
+          "title": "Опыт использования Crystal Jar",
+          "author": "u/Yakitori74",
+          "published_at": "2026-12-09",
+          "text": "Suggests starting with Crystal Jar to bank golem souls and is unsure whether the problem with upgraded jars still occurs."
+        },
+        {
+          "url": "https://butcher-hero.wiki/guides/crystal-jar/",
+          "title": "Справка по Crystal Jar",
+          "author": "Butcher Hero Wiki",
+          "source": "Игровые сайты",
+          "published_at": "2026-12-01",
+          "text": "The fan guide explains banking event golem souls between event days using Crystal Jar."
+        }
+      ],
+      "demo_summary": {
+        "title": "Как игроки копят души кристаллических големов",
+        "summary": "Участники спорят, реально ли получить мифическое оружие без покупок. Одни считают, что обычных появлений големов за событие не хватает. Другие предлагают копить души между событиями через Crystal Jar и рассчитывать на более долгий путь.",
+        "addition": "В ветке появился совет начать с Crystal Jar. У одного игрока остался вопрос, исправили ли сбой после улучшения аксессуара.",
+        "claims": [
+          {"kind": "opinion", "text": "Обычных появлений големов за событие недостаточно, по оценке участника.", "link_ids": [1]},
+          {"kind": "opinion", "text": "Crystal Jar позволяет строить план на несколько событий.", "link_ids": [2, 3, 4]},
+          {"kind": "report", "text": "Игрок упоминает возможный сбой после улучшения Crystal Jar. Текущее состояние он не проверял.", "link_ids": [3]}
+        ]
+      }
+    },
+    {
+      "source": "Игровые сайты",
+      "kind": "guide",
+      "topic": "pc-release",
+      "title": "Butcher Hero Steam and PC",
+      "url": "https://butcher-hero.wiki/guides/steam-and-pc/",
+      "author": "Butcher Hero Wiki",
+      "published_at": "2026-12-09",
+      "date_basis": "updated",
+      "content_level": "full",
+      "text": "The Butcher Hero guide distinguishes the Windows option via Google Play Games from the upcoming separate Steam release. It explains Google account sync and says mobile-to-Steam save transfer has no official confirmation.",
+      "demo_summary": {
+        "title": "Как играть на ПК до выхода в Steam",
+        "summary": "Гайд описывает запуск Android-версии через Google Play Games на Windows и перенос прогресса через тот же аккаунт Google. Для отдельной версии в Steam авторы пока указывают только список желаемого.",
+        "addition": "Авторы собрали шаги переноса сохранения на Windows и отдельно отметили, что перенос в Steam пока не подтверждён.",
+        "claims": [
+          {"kind": "observation", "text": "На дату обновления материала гайд указывал выход в Steam в первом квартале 2027 года.", "link_ids": [0]}
+        ]
+      }
+    },
+    {
+      "source": "YouTube",
+      "kind": "video",
+      "topic": "chest-locations",
+      "title": "First 27 Secret Chests Guide!! || Butcher Hero: Hook ‘n Chew RPG",
+      "url": "https://www.youtube.com/watch?v=GxUXo01M3CQ",
+      "author": "Game Hydro",
+      "published_at": "2026-12-08",
+      "content_level": "excerpt",
+      "text": "In the description, Game Hydro says the video shows the first 27 treasure chests across islands 1–10 and in the Aquatic and Snowy Boss Tower arenas.",
+      "demo_summary": {
+        "title": "Где искать скрытые сундуки",
+        "summary": "Game Hydro посвятил ролик первым 27 сундукам на островах и двух аренах Башни боссов. Фанатская вики обновила обзор всех 57 сундуков, включая три тайника в Башне, которых нет на карте островов.",
+        "addition": "К описанию видеомаршрута по первым островам добавили текстовый справочник по остальным тайникам.",
+        "claims": []
+      }
+    },
+    {
+      "source": "Игровые сайты",
+      "kind": "guide",
+      "topic": "chest-locations",
+      "title": "Butcher Hero Secret Chests Guide",
+      "url": "https://butcher-hero.wiki/guides/chests/",
+      "author": "Butcher Hero Wiki",
+      "published_at": "2026-12-08",
+      "date_basis": "updated",
+      "content_level": "full",
+      "text": "The Butcher Hero fan wiki maps all 57 chest slots, explains why the in-game counter can show 45, and points to three chests in Boss Tower arenas.",
+      "demo_summary": {
+        "title": "Где искать скрытые сундуки",
+        "summary": "Game Hydro посвятил ролик первым 27 сундукам на островах и двух аренах Башни боссов. Фанатская вики обновила обзор всех 57 сундуков, включая три тайника в Башне, которых нет на карте островов.",
+        "addition": "Текстовый справочник дополняет описание видеомаршрута по первым островам.",
+        "claims": []
+      }
+    },
+    {
+      "source": "Игровые сайты",
+      "kind": "review",
+      "topic": "respawn-timers",
+      "title": "Butcher Hero Review",
+      "url": "https://pup10.com/review/butcher-hero/",
+      "author": "pup10",
+      "published_at": "2026-12-08",
+      "content_level": "full",
+      "text": "pup10 rated Butcher Hero 5.4/10. The review praises permanent stat growth from hooking and defeating monsters, but draws on store reviews to discuss respawn timers, difficulty spikes and individual reports of progress loss.",
+      "demo_summary": {
+        "title": "Обзор pup10 о темпе прохождения",
+        "summary": "Редакция pup10 поставила игре 5,4 из 10. Ей понравился цикл охоты ради постоянного роста характеристик. Основными препятствиями для длинных сессий редакция считает ожидание возрождения врагов и резкие скачки сложности.",
+        "addition": "Обзор сопоставляет описание игры в магазине с отзывами игроков об ожидании, покупках и сохранениях.",
+        "claims": [
+          {"kind": "opinion", "text": "Долгие таймеры мешают темпу прохождения, по оценке редакции.", "link_ids": [0]},
+          {"kind": "report", "text": "В обзоре пересказаны отзывы о потере прогресса. Частота сбоя по ним неизвестна.", "link_ids": [0]}
+        ]
+      }
+    }
+  ]
+}

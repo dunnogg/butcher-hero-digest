@@ -1,0 +1,58 @@
+{
+  "timezone": "Europe/Moscow",
+  "schedule_hour": 9,
+  "schedule_minute": 0,
+  "lookback_hours": 24,
+  "live_lookback_hours": 30,
+  "demo_date": "2026-12-10",
+  "demo_archive_days": 3,
+  "http_timeout": 8,
+  "openrouter_model": "openrouter/free",
+  "aliases": [
+    "Butcher Hero",
+    "ButcherHero",
+    "Hook'n'Chew RPG",
+    "Hook and Chew RPG",
+    "Бутчер Хиро"
+  ],
+  "game_context": [
+    "com.multicastgames.butcher",
+    "crystal jar",
+    "demonic geodes"
+  ],
+  "game_hosts": ["butcher-hero.wiki", "butcherhero.wiki", "butcherhero.com"],
+  "excluded_terms": [
+    "fallout 76 butcher hero",
+    "the butcher heroes of the storm"
+  ],
+  "official_domains": ["multicastgames.com"],
+  "official_accounts": {
+    "*": ["multicast_games", "multicastgames", "Multicast Games", "Multicast Games Limited"],
+    "Reddit": ["ButcherHeroOfficial"],
+    "X": ["multicast_games"],
+    "YouTube": ["ButcherHeroPlay", "UCCQfX0E5CQm-JsJxJSO-VZg"],
+    "Facebook": ["ButcherHeroOfficial"],
+    "Instagram": ["butcher_official_hero"],
+    "TikTok": ["multicast_games"]
+  },
+  "official_url_prefixes": [
+    "https://store.steampowered.com/app/4744010/",
+    "https://store.steampowered.com/news/app/4744010/"
+  ],
+  "topics": {
+    "pc-release": ["steam release", "steam wishlist", "steam and pc", "google play games on pc", "релиз в steam"],
+    "crystal-golems": ["crystal golem", "crystal jar", "кристаллический голем", "кристальная банка"],
+    "event-accessories": ["event accessories", "accessory slot", "аксессуары события"],
+    "soul-tree-priorities": ["what to upgrade first", "soul tree priorities", "прокачка древа душ"],
+    "crystal-pass": ["crystal pass", "кристальный пропуск"],
+    "respawn-timers": ["respawn timers", "respawn cooldown", "таймер возрождения"],
+    "chest-locations": ["secret chests", "скрытые сундуки"]
+  },
+  "reddit_subreddits": ["ButcherHero_HooknChew"],
+  "game_sites": [
+    "https://butcher-hero.wiki/sitemap.xml",
+    "https://butcherhero.wiki/sitemap.xml",
+    "https://butcherhero.com/sitemap-index.xml",
+    "https://pup10.com/sitemap.xml"
+  ]
+}
