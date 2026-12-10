@@ -1,0 +1,52 @@
+name: butcher-hero-digest
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      network: ${BUILD_NETWORK:-default}
+    environment:
+      DIGEST_MODE: ${DIGEST_MODE:-demo}
+      DIGEST_CONFIG_PATH: /app/config.json
+      DIGEST_FIXTURE_PATH: /app/fixtures/demo.json
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      REDDIT_CLIENT_ID: ${REDDIT_CLIENT_ID:-}
+      REDDIT_CLIENT_SECRET: ${REDDIT_CLIENT_SECRET:-}
+      REDDIT_USER_AGENT: ${REDDIT_USER_AGENT:-}
+      YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
+      X_BEARER_TOKEN: ${X_BEARER_TOKEN:-}
+      BRAVE_SEARCH_API_KEY: ${BRAVE_SEARCH_API_KEY:-}
+    volumes:
+      - digest-data:/app/data
+      - ./config.json:/app/config.json:ro
+    init: true
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health').then(response => { if (!response.ok) process.exit(1) }).catch(() => process.exit(1))"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+
+  frontend:
+    build:
+      context: ./frontend
+      network: ${BUILD_NETWORK:-default}
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      BACKEND_URL: http://backend:3001
+      APP_ORIGIN: ${APP_ORIGIN:-}
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8000}:3000"
+    init: true
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:' + process.env.PORT + '/api/state').then(response => { if (!response.ok) process.exit(1) }).catch(() => process.exit(1))"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+
+volumes:
+  digest-data:

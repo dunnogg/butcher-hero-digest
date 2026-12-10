@@ -1,0 +1,13 @@
+services:
+  backend:
+    network_mode: host
+    environment:
+      HOST: 127.0.0.1
+
+  frontend:
+    network_mode: host
+    ports: !reset []
+    environment:
+      BACKEND_URL: http://127.0.0.1:3001
+      HOSTNAME: 127.0.0.1
+      PORT: ${WEB_PORT:-8000}

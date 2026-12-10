@@ -1,0 +1,10 @@
+.git
+.serena
+**/node_modules
+**/dist
+**/.next
+**/.jest
+**/coverage
+**/__pycache__
+data
+.env*
