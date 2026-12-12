@@ -43,21 +43,7 @@ function transportError(error: unknown): TransportError {
   return new TransportError(reason, { cause: error });
 }
 
-export async function fetchText(
-  url: string, timeout: number, init: RequestInit = {}, maxBytes = MAX_RESPONSE,
-): Promise<{ body: string; url: string }> {
-  const headers = new Headers(init.headers);
-  if (!headers.has('User-Agent')) headers.set('User-Agent', USER_AGENT);
-  let response: Response;
-  try {
-    response = await fetch(url, { ...init, headers, signal: AbortSignal.timeout(Math.ceil(timeout * 1000)) });
-  } catch (error) {
-    throw transportError(error);
-  }
-  if (!response.ok) {
-    await response.body?.cancel().catch(() => undefined);
-    throw new HttpError(response.status);
-  }
+async function readResponseBody(response: Response, maxBytes: number): Promise<string> {
   const reader = response.body?.getReader();
   const decoder = new TextDecoder();
   let body = '';
@@ -79,7 +65,28 @@ export async function fetchText(
       reader.releaseLock();
     }
   }
-  return { body, url: response.url || url };
+  return body;
+}
+
+export async function fetchText(
+  url: string, timeout: number, init: RequestInit = {}, maxBytes = MAX_RESPONSE, maxErrorBytes = 0,
+): Promise<{ body: string; url: string; status: number }> {
+  const headers = new Headers(init.headers);
+  if (!headers.has('User-Agent')) headers.set('User-Agent', USER_AGENT);
+  let response: Response;
+  try {
+    response = await fetch(url, { ...init, headers, signal: AbortSignal.timeout(Math.ceil(timeout * 1000)) });
+  } catch (error) {
+    throw transportError(error);
+  }
+  if (!response.ok && !maxErrorBytes) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new HttpError(response.status);
+  }
+  const body = response.ok
+    ? await readResponseBody(response, maxBytes)
+    : await readResponseBody(response, maxErrorBytes).catch(() => '');
+  return { body, url: response.url || url, status: response.status };
 }
 
 export async function fetchJson(url: string, timeout: number, init?: RequestInit): Promise<JsonObject> {

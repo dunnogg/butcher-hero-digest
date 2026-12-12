@@ -3,11 +3,14 @@ services:
     network_mode: host
     environment:
       HOST: 127.0.0.1
+      PORT: ${BACKEND_PORT:-3001}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:' + process.env.PORT + '/health').then(response => { if (!response.ok) process.exit(1) }).catch(() => process.exit(1))"]
 
   frontend:
     network_mode: host
     ports: !reset []
     environment:
-      BACKEND_URL: http://127.0.0.1:3001
+      BACKEND_URL: http://127.0.0.1:${BACKEND_PORT:-3001}
       HOSTNAME: 127.0.0.1
       PORT: ${WEB_PORT:-8000}

@@ -2,7 +2,7 @@ import { SummaryError, type AnalyzeEditorial, type Config, type EditorialPlan, t
 import { canonicalUrl } from '../evidence';
 import { hasEditorialText, materialPlatform } from '../materials';
 import { isObject } from './common';
-import { DEFAULT_OPENROUTER_MODEL, DEFAULT_OPENROUTER_TIMEOUT, openRouterJson } from './openrouter';
+import { DEFAULT_OPENROUTER_MODEL, DEFAULT_OPENROUTER_TIMEOUT, FREE_TEXT_MAX_TOKENS, openRouterJson } from './openrouter';
 
 const CANDIDATES_PER_REQUEST = 40;
 const NEIGHBOR_CANDIDATES = 6;
@@ -115,7 +115,7 @@ export function buildAnalyzeEditorial(mode: Mode, config: Config): AnalyzeEditor
       const key = process.env.OPENROUTER_API_KEY;
       if (!key) throw new Error('для сопоставления публикаций нужен OPENROUTER_API_KEY');
       const result = await openRouterJson({
-        model, max_tokens: 1800,
+        model, max_tokens: model === DEFAULT_OPENROUTER_MODEL ? FREE_TEXT_MAX_TOKENS : 1800,
         messages: [
           { role: 'system', content: SYSTEM_PROMPT },
           { role: 'user', content: JSON.stringify({ candidates: comparisons, official: announcements }) },

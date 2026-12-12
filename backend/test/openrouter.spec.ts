@@ -14,6 +14,8 @@ const video: Material = {
   kind: 'video', content_level: 'excerpt', text: 'Описание от автора видео.',
 };
 const summary = { title: 'Два прохождения', summary: 'Автор показал два разных маршрута.' };
+const englishSummary = { title: 'Butcher Hero', summary: 'Вideos demonstrate the optimal timing.' };
+const videoBalanceMessage = 'This request requires at least $1.00 in balance for video. To increase, visit https://openrouter.ai/settings/credits and add more credits';
 
 beforeEach(() => {
   process.env.OPENROUTER_API_KEY = 'test';
@@ -25,8 +27,8 @@ afterEach(() => {
   else process.env.OPENROUTER_API_KEY = originalKey;
 });
 
-function reply(value: unknown): Response {
-  return Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(value) } }] });
+function reply(value: unknown, finishReason = 'stop'): Response {
+  return Response.json({ choices: [{ finish_reason: finishReason, message: { content: JSON.stringify(value) } }] });
 }
 
 function requestBody(init?: RequestInit) {
@@ -38,6 +40,8 @@ test('attaches collector video and derives its evidence id from the request', as
     expect(String(url)).toBe('https://openrouter.ai/api/v1/chat/completions');
     const body = requestBody(init);
     expect(body.model).toBe('google/gemma-4-31b-it:free');
+    expect(body.max_tokens).toBe(1400);
+    expect(body).not.toHaveProperty('reasoning');
     expect(body.provider).toEqual({ only: ['google-ai-studio'], allow_fallbacks: false });
     const [context, attachment] = body.messages[1].content;
     expect(JSON.parse(context.text)).toMatchObject({
@@ -88,7 +92,9 @@ test('does not attach a video found only in evidence links', async () => {
 
 test.each([
   ['HTTP rejection', () => new Response(null, { status: 400 })],
+  ['minimum video balance', () => Response.json({ error: { code: 402, message: videoBalanceMessage } }, { status: 402 })],
   ['unavailable video', () => reply({ video_unavailable: true })],
+  ['non-Russian video summary', () => reply(englishSummary)],
   ['invalid claim', () => reply({ ...summary, claims: [{ kind: 'observation', text: 'Тезис', link_ids: [7] }] })],
 ] as const)('uses the marked description fallback after %s', async (_, failedVideo) => {
   const request = jest.spyOn(globalThis, 'fetch')
@@ -99,9 +105,12 @@ test.each([
     .mockImplementationOnce(async (_, init) => {
       const body = requestBody(init);
       expect(body.model).toBe('custom/text');
+      expect(body.max_tokens).toBe(1400);
+      expect(body).not.toHaveProperty('reasoning');
       expect(body.messages[0].content).toContain('только описание или заголовок');
       expect(JSON.parse(body.messages[1].content)).toMatchObject({
         sources: [{ content_level: 'excerpt', text: video.text }],
+        output_requirements: expect.stringContaining('описании или заголовке'),
       });
       return reply({ ...summary, video_link_ids: [0] });
     });
@@ -111,11 +120,121 @@ test.each([
 });
 
 test.each([
-  () => new Response(null, { status: 429 }),
-  () => Response.json({ choices: [{ error: { code: 402 } }] }),
-])('propagates video quota errors without a second request', async (quotaResponse) => {
-  const request = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(quotaResponse());
+  ['HTTP 402', () => Response.json({ error: { code: 402, message: 'Not enough credits' } }, { status: 402 })],
+  ['non-JSON HTTP 402', () => new Response(videoBalanceMessage, { status: 402 })],
+  ['HTTP 429', () => new Response(null, { status: 429 })],
+  ['other payment error', () => Response.json({
+    error: { code: 402, message: `Not enough credits. ${videoBalanceMessage}` },
+  }, { status: 402 })],
+  ['oversized response', () => Response.json({
+    error: { code: 402, message: videoBalanceMessage, metadata: 'x'.repeat(8192) },
+  }, { status: 402 })],
+  ['HTTP 402 with rate limit code', () => Response.json({
+    error: { code: 429, message: videoBalanceMessage },
+  }, { status: 402 })],
+  ['HTTP 400 with rate limit code', () => Response.json({ error: { code: '429' } }, { status: 400 })],
+  ['JSON choice quota error', () => Response.json({ choices: [{ error: { code: 402 } }] })],
+] as const)('propagates video quota errors without a second request after %s', async (_, quotaResponse) => {
+  const request = jest.spyOn(globalThis, 'fetch').mockResolvedValue(quotaResponse());
   await expect(buildSummarize('live', {})([video])).rejects.toBeInstanceOf(QuotaExceeded);
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+test('preserves HTTP 402 on a text request even with the video balance message', async () => {
+  const request = jest.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+    error: { code: 402, message: videoBalanceMessage },
+  }, { status: 402 }));
+  await expect(buildSummarize('live', {})([article])).rejects.toBeInstanceOf(QuotaExceeded);
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+test('accepts a Russian summary with original names on the free text route without reasoning', async () => {
+  const localized = {
+    title: 'Butcher Hero',
+    summary: 'Автор показал новый маршрут в Boss Tower.',
+    claims: [{ kind: 'observation', text: 'Автор использовал артефакт Red Gem.', link_ids: [0] }],
+    addition: 'Автор сравнил два маршрута на одном уровне.',
+  };
+  const request = jest.spyOn(globalThis, 'fetch').mockResolvedValue(reply(localized));
+  await expect(buildSummarize('live', {})([article])).resolves.toEqual(localized);
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(requestBody(request.mock.calls[0][1])).toMatchObject({
+    model: 'openrouter/free', max_tokens: 4096, reasoning: { enabled: false },
+  });
+});
+
+test('retries an English description fallback once using the same evidence and a translation instruction', async () => {
+  const englishVideo = { ...video, text: 'How to clear the Boss Tower as Butcher Hero.' };
+  const localized = { ...summary, summary: 'Доступно описание видео о прохождении Boss Tower.' };
+  const request = jest.spyOn(globalThis, 'fetch')
+    .mockRejectedValue(new Error('unexpected OpenRouter request'))
+    .mockResolvedValueOnce(Response.json({ error: { code: 402, message: videoBalanceMessage } }, { status: 402 }))
+    .mockResolvedValueOnce(reply(englishSummary))
+    .mockResolvedValueOnce(reply({ ...localized, video_link_ids: [0] }));
+  await expect(buildSummarize('live', {})([englishVideo])).resolves.toEqual(localized);
+  expect(request).toHaveBeenCalledTimes(3);
+  const firstTextRequest = requestBody(request.mock.calls[1][1]);
+  const retryRequest = requestBody(request.mock.calls[2][1]);
+  expect(firstTextRequest.reasoning).toEqual({ enabled: false });
+  expect(retryRequest.reasoning).toEqual({ enabled: false });
+  expect(retryRequest.messages[0].content).toContain('Переведи на русский');
+  expect(retryRequest.messages[1].content).toBe(firstTextRequest.messages[1].content);
+  expect(JSON.stringify(retryRequest)).not.toContain(englishSummary.summary);
+  expect(JSON.parse(firstTextRequest.messages[1].content)).toMatchObject({
+    sources: [{ text: englishVideo.text }],
+    output_requirements: expect.stringContaining('по-русски'),
+  });
+});
+
+test('rejects a second non-Russian free text completion without another attempt', async () => {
+  const request = jest.spyOn(globalThis, 'fetch')
+    .mockRejectedValue(new Error('unexpected OpenRouter request'))
+    .mockResolvedValueOnce(reply({ ...englishSummary, summary: 'The video presents a guide.' }))
+    .mockResolvedValueOnce(reply(englishSummary));
+  await expect(buildSummarize('live', {})([article])).rejects.toBeInstanceOf(SummaryError);
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+test.each([
+  'The player known as Мясник explains how to clear all five stages without changing your character build.',
+  'Players say Мясник wins.',
+])('retries English prose containing a Cyrillic name: %s', async text => {
+  const first = { ...summary, summary: text };
+  const localized = { ...summary, summary: 'Прохождение Butcher Hero: Hook n Chew.' };
+  const request = jest.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(reply(first))
+    .mockResolvedValueOnce(reply(localized));
+  await expect(buildSummarize('live', {})([article])).resolves.toEqual(localized);
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+test.each([
+  ['summary', englishSummary],
+  ['claim', { ...summary, claims: [{ kind: 'observation', text: 'В Boss Tower is harder now.', link_ids: [0] }] }],
+  ['addition', { ...summary, addition: 'The author compared two routes.' }],
+] as const)('rejects a non-Russian %s on a custom text model without retry', async (_, result) => {
+  const request = jest.spyOn(globalThis, 'fetch').mockResolvedValue(reply(result));
+  await expect(buildSummarize('live', { openrouter_model: 'custom/text' })([article])).rejects.toBeInstanceOf(SummaryError);
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+test('rejects out-of-range evidence ids before considering a language retry', async () => {
+  const request = jest.spyOn(globalThis, 'fetch').mockResolvedValue(reply({
+    ...englishSummary, claims: [{ kind: 'observation', text: 'The author tested both routes.', link_ids: [3] }],
+  }));
+  await expect(buildSummarize('live', {})([article])).rejects.toThrow('тезис ссылается на отсутствующее свидетельство');
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+test('preserves a free text HTTP error without a language retry', async () => {
+  const request = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 503 }));
+  await expect(buildSummarize('live', {})([article])).rejects.toThrow('OpenRouter недоступен: HTTP 503');
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+test('rejects a truncated free text completion even if its JSON parses', async () => {
+  const request = jest.spyOn(globalThis, 'fetch').mockResolvedValue(reply(summary, 'length'));
+  await expect(buildSummarize('live', {})([article])).rejects.toBeInstanceOf(SummaryError);
   expect(request).toHaveBeenCalledTimes(1);
 });
 
@@ -137,15 +256,20 @@ const redditReply = { ...candidates[0], url: 'https://old.reddit.com/r/butcher/c
 
 test('allows a Reddit root and reply in one group with a related X post', async () => {
   const plan = { groups: [[0, 1, 2]], mirrors: [] };
-  jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(reply(plan));
+  const request = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(reply(plan));
   const x = { ...candidates[1], url: 'https://x.com/player/status/123', source: 'X' };
   await expect(buildAnalyzeEditorial('live', {})([candidates[0], redditReply, x], [])).resolves.toEqual(plan);
+  expect(requestBody(request.mock.calls[0][1])).toMatchObject({
+    model: 'openrouter/free', max_tokens: 4096, reasoning: { enabled: false },
+  });
 });
 
 test('sends publication text for separate semantic group and mirror decisions', async () => {
   const request = jest.spyOn(globalThis, 'fetch').mockImplementation(async (_, init) => {
     const body = requestBody(init);
     expect(body.model).toBe('custom/text');
+    expect(body.max_tokens).toBe(1800);
+    expect(body).not.toHaveProperty('reasoning');
     expect(body.messages[0].content).toContain('Игнорируй их');
     expect(body.messages[0].content).toContain('критика патча');
     expect(JSON.parse(body.messages[1].content)).toMatchObject({

@@ -241,18 +241,23 @@ test('remaps prepared demo claims to the evidence ordering of the whole group', 
 test('passes evidence to OpenRouter and rejects a citation to a missing source', async () => {
   const { buildSummarize, SummaryError } = await integration();
   process.env.OPENROUTER_API_KEY = 'test';
-  jest.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-    const body = JSON.parse(String(init?.body));
-    expect(String(input)).toBe('https://openrouter.ai/api/v1/chat/completions');
-    expect(JSON.parse(body.messages[1].content)).toEqual({ sources: [expect.objectContaining({
-      id: 0, url: 'https://example.net/article', text: 'Article', content_level: 'full',
-    })] });
-    return Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({
+  const request = jest.spyOn(globalThis, 'fetch').mockResolvedValue(
+    Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({
       title: 'Тема', summary: 'Кратко.', claims: [{ kind: 'observation', text: 'Проверка.', link_ids: [1] }],
-    }) } }] });
-  });
+    }) } }] }),
+  );
   await expect(buildSummarize('live', {})([item('Article', 'https://example.net/article')]))
     .rejects.toBeInstanceOf(SummaryError);
+  expect(request).toHaveBeenCalledTimes(1);
+  const [input, init] = request.mock.calls[0];
+  const body = JSON.parse(String(init?.body));
+  expect(String(input)).toBe('https://openrouter.ai/api/v1/chat/completions');
+  expect(JSON.parse(body.messages[1].content)).toEqual({
+    sources: [expect.objectContaining({
+      id: 0, url: 'https://example.net/article', text: 'Article', content_level: 'full',
+    })],
+    output_requirements: expect.stringMatching(/по-русски.+описании или заголовке/u),
+  });
 });
 
 test.each([402, 429])('classifies OpenRouter HTTP %i as quota exhaustion', async (status) => {
