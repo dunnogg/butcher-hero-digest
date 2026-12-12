@@ -72,21 +72,12 @@ function validate(value: unknown, linkCount: number): Summary {
 
 class SummaryLanguageError extends SummaryError {}
 
-function looksRussian(text: string): boolean {
-  const words = text.match(/\p{L}[\p{L}\p{M}\p{N}]+/gu) ?? [];
-  const russianWords = words.filter(word => /^[А-ЯЁа-яё]+$/u.test(word)).length;
-  if (russianWords === 1 && words.length < 6) {
-    // Allow a short caption built around capitalized names such as Butcher Hero.
-    return !words.some(word => /^[a-z]{2,}$/u.test(word));
-  }
-  return russianWords > 0 && russianWords / words.length >= 0.25;
-}
-
-function validateLive(value: unknown, linkCount: number): Summary {
+async function validateLive(value: unknown, linkCount: number): Promise<Summary> {
   const result = validate(value, linkCount);
-  if (!looksRussian(result.summary)
-    || (result.addition !== undefined && !looksRussian(result.addition))
-    || result.claims?.some(claim => !looksRussian(claim.text))) {
+  const { isRussianText } = await import('./language');
+  if (!isRussianText(result.summary)
+    || (result.addition !== undefined && !isRussianText(result.addition))
+    || result.claims?.some(claim => !isRussianText(claim.text))) {
     throw new SummaryLanguageError('выжимка должна быть на русском языке');
   }
   return result;
@@ -163,7 +154,7 @@ export function buildSummarize(mode: Mode, config: Config): Summarize {
           ],
         }, key, timeout);
         if (object(result).video_unavailable !== true) {
-          return { ...validateLive(result, sources.length), video_link_ids: videoIds };
+          return { ...await validateLive(result, sources.length), video_link_ids: videoIds };
         }
       } catch (error) {
         if (error instanceof QuotaExceeded) throw error;

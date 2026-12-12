@@ -198,6 +198,13 @@ test('rejects a second non-Russian free text completion without another attempt'
 test.each([
   'The player known as Мясник explains how to clear all five stages without changing your character build.',
   'Players say Мясник wins.',
+  'Мясник Wins. Players Disagree.',
+  'Мясник defeated the boss yesterday.',
+  'Мясник defeated the boss and won.',
+  'A new patch for Мясник.',
+  'Мясник wins again.',
+  'New update for Мясник and Дракон.',
+  'The patch fixed знакомые игрокам ошибки, but broke daily rewards.',
 ])('retries English prose containing a Cyrillic name: %s', async text => {
   const first = { ...summary, summary: text };
   const localized = { ...summary, summary: 'Прохождение Butcher Hero: Hook n Chew.' };
@@ -206,6 +213,54 @@ test.each([
     .mockResolvedValueOnce(reply(localized));
   await expect(buildSummarize('live', {})([article])).resolves.toEqual(localized);
   expect(request).toHaveBeenCalledTimes(2);
+});
+
+test.each([
+  'Гравці пройшли вежу і порівняли два маршрути після оновлення.',
+  'Гульцы прайшлі вежу і параўналі два маршруты пасля абнаўлення.',
+  'Играчите преминаха през кулата и сравниха два маршрута след обновяването.',
+  'Играчи се не слажу око тежине игре.',
+  'Играчи се не слажу око тежине игре и још су рекли да је тешка.',
+  'Игроки прошли башню. The boss now moves twice as fast.',
+  'Игроки прошли башню.\n\nPlayers report frequent crashes after completing the challenge',
+  'Игроки прошли башню. players disagree.',
+  'Игроки прошли башню, but the boss is harder now.',
+  'Игроки прошли башню, Boss Tower Is Harder Now.',
+  'Игроки прошли башню. “The boss moves twice as fast”',
+  'Автор: «The patch removed all of our saved progress».',
+  'Автор: «we lost everything».',
+  'Автор: «we won».',
+  'Автор пишет: «I agree».',
+  'Игрок: «I never got the rewards after completing the tower».',
+  'По словам автора, “the rewards never arrived”.',
+])('rejects a completion with non-Russian prose: %s', async text => {
+  const request = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => reply({ ...summary, summary: text }));
+  await expect(buildSummarize('live', {})([article])).rejects.toBeInstanceOf(SummaryError);
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+test.each([
+  'Обзор Butcher Hero: Hook n Chew.',
+  'Гайд по Butcher Hero: Hook ’n’ Chew RPG.',
+  'Обзор The Last of Us Part II.',
+  'Появилось обновление для Path of Exile 2: Dawn of the Hunt.',
+  'Гайд по It Takes Two.',
+  'Обзор ремейка S.T.A.L.K.E.R. в Steam.',
+  'Игроки нашли ошибку “Invalid Promo Code”.',
+  'При входе появляется «Connection failed».',
+  'Автор рассказывает об игре «We Were Here».',
+  'Игроки обсуждают таймер возрождения (respawn timer).',
+  'Видео от канала Game Hydro показывает, как синхронизировать передвижение по лечебным пулам (healing pool kiting), чтобы выжить и победить дракона Шрумвейла в Butcher Hero.',
+  'Игроки сравнили respawn timer до и после патча.',
+  'Автор сравнил игры «The Last of Us Part II» и «Ґанок».',
+  'Показаны два маршрута.',
+  'Да.',
+  'Разбор https://example.net/reports/promo-code и код BH_2026.',
+])('accepts a short Russian completion with original names or references: %s', async text => {
+  const localized = { title: 'Butcher Hero', summary: text };
+  const request = jest.spyOn(globalThis, 'fetch').mockResolvedValue(reply(localized));
+  await expect(buildSummarize('live', {})([article])).resolves.toEqual(localized);
+  expect(request).toHaveBeenCalledTimes(1);
 });
 
 test.each([
