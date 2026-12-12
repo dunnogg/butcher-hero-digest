@@ -5,6 +5,7 @@ import { collectReddit, collectX, collectYouTube } from './community';
 import { collectBrave, collectSite } from './sites';
 
 export { QuotaExceeded, SummaryError } from '../contracts';
+export { buildAnalyzeEditorial } from './editorial';
 export { buildSummarize } from './summary';
 
 const DEFAULT_ALIASES = ['Butcher Hero', 'ButcherHero', 'Hook and Chew RPG', 'Бутчер Хиро'];
@@ -31,9 +32,9 @@ export function buildCollect(mode: Mode, config: Config, fixturePath: string): C
   const sites = config.game_sites ?? DEFAULT_SITES;
   const subreddits = config.reddit_subreddits ?? ['ButcherHero_HooknChew'];
 
-  return async (since, xThreads = []) => {
+  return async (since, xThreads = [], redditThreads = []) => {
     const tasks: [name: string, collect: () => Promise<SourceResult>][] = [
-      ['Reddit', () => collectReddit(since, timeout, aliases, subreddits)],
+      ['Reddit', () => collectReddit(since, timeout, aliases, subreddits, redditThreads)],
       ['YouTube', () => collectYouTube(since, timeout, aliases)],
       ['X', () => collectX(since, timeout, aliases, xThreads)],
       ...sites.map((site): [string, () => Promise<SourceResult>] => [host(site), () => collectSite(site, since, timeout, aliases)]),

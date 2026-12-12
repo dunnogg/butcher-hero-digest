@@ -12,7 +12,7 @@ const publicationTypes = {
   news: "Новость",
 };
 const claimTypes = { observation: "Наблюдение.", opinion: "Мнение.", report: "Сообщение." };
-const coverage = { title: "Только заголовок", excerpt: "По фрагменту" };
+const coverage = { title: "Только заголовок", excerpt: "По фрагменту", description: "По описанию", video: "По видео" };
 const sourceNames = new Map([
   ["reddit", "Reddit"], ["x", "X"], ["youtube", "YouTube"], ["web", "Сайты и вики"],
 ]);
@@ -67,10 +67,18 @@ function safeUrl(link: PublicationLink): string | null {
   }
 }
 
+function originalCoverage(link: PublicationLink, level = link.content_level) {
+  if (link.content_basis === "video") return coverage.video;
+  if (level === "title") return coverage.title;
+  if (level === "excerpt" && sourceName(link.source) === "YouTube") return coverage.description;
+  return "";
+}
+
 function OriginalLink({ link, href }: { link: PublicationLink; href: string }) {
   const meta = [link.author, sourceName(link.source)].filter(Boolean);
   if (link.published_at) meta.push(publicationDate(link.published_at, link.date_basis));
-  if (link.content_level === "title") meta.push(coverage.title);
+  const label = originalCoverage(link);
+  if (label) meta.push(label);
 
   return (
     <a href={href} className="original" {...externalLink}>
@@ -86,16 +94,20 @@ function OriginalLink({ link, href }: { link: PublicationLink; href: string }) {
 function PublicationCard({ card }: { card: Card }) {
   const links = (card.links || []).map((link) => ({ link, href: safeUrl(link) }));
   const originals = links.flatMap(({ link, href }) => href ? [{ link, href }] : []);
-  const limited = card.content_level === "title";
+  const singleVideoCoverage = card.kind === "video" && links.length === 1 && originals.length === 1
+    ? originalCoverage(originals[0].link, originals[0].link.content_level ?? card.content_level)
+    : "";
+  const contentLabel = singleVideoCoverage || (card.content_level !== "full" && card.content_level
+    ? coverage[card.content_level] : "");
 
   return (
     <article className="card">
       <div className="card-head">
         <div className="card-tags">
           <span className="type">{publicationTypes[card.kind] || "Публикация"}</span>
-          {limited || card.content_level === "excerpt" ? (
-            <span className={limited ? "coverage limited" : "coverage"}>
-              {limited ? coverage.title : coverage.excerpt}
+          {contentLabel ? (
+            <span className={contentLabel === coverage.title ? "coverage limited" : "coverage"}>
+              {contentLabel}
             </span>
           ) : null}
         </div>

@@ -16,6 +16,7 @@ export interface Config {
   demo_archive_days?: number;
   http_timeout?: number;
   openrouter_model?: string;
+  openrouter_video_model?: string;
   openrouter_timeout?: number;
   aliases?: string[];
   game_context?: string[];
@@ -62,6 +63,7 @@ export interface Link {
   published_at: string;
   author: string;
   content_level?: ContentLevel;
+  content_basis?: 'video';
   date_basis?: 'updated';
 }
 
@@ -76,6 +78,7 @@ export interface Summary {
   summary: string;
   claims?: Claim[];
   addition?: string;
+  video_link_ids?: number[];
 }
 
 export interface SourceCheck {
@@ -116,7 +119,13 @@ export interface DigestState {
   fallback: Release | null;
 }
 
-export type Collect = (since: Date, xThreads?: readonly string[]) => Promise<[Material[], SourceCheck[]]>;
+export interface EditorialPlan {
+  groups: number[][];
+  mirrors: { candidate: number; official: number }[];
+}
+
+export type Collect = (since: Date, xThreads?: readonly string[], redditThreads?: readonly string[]) => Promise<[Material[], SourceCheck[]]>;
+export type AnalyzeEditorial = (candidates: readonly Material[], official: readonly Material[]) => Promise<EditorialPlan>;
 export type Summarize = (items: Material[]) => Promise<Summary>;
 
 export class QuotaExceeded extends Error {}

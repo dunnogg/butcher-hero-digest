@@ -3,18 +3,24 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
-  QuotaExceeded, SummaryError, type ArchiveEntry, type Card, type ClaimKind, type Collect,
-  type Config, type DigestState, type Material, type MaterialKind, type Mode, type Release,
+  QuotaExceeded, SummaryError, type AnalyzeEditorial, type ArchiveEntry, type Card, type ClaimKind, type Collect,
+  type Config, type DigestState, type EditorialPlan, type Material, type MaterialKind, type Mode, type Release,
   type SourceCheck, type SourceStatus, type Summarize,
 } from './contracts';
 import { canonicalUrl, contentLevels, evidenceLinks } from './evidence';
-import { MaterialSelection, fingerprint, quality, sourceName, threadKey, words } from './materials';
+import {
+  MaterialSelection, almostCopy, fingerprint, hasEditorialText, materialPlatform, quality,
+  redditThreadUrl, sourceName, threadKey, words,
+} from './materials';
 import { defaultTimezone, isDate, localDate, localMidnight, localStamp, shiftDate, timestamp } from './time';
 
 const kinds: MaterialKind[] = ['discussion', 'article', 'video', 'review', 'guide', 'news'];
 const claimKinds: ClaimKind[] = ['observation', 'opinion', 'report'];
 const sourceStatuses: SourceStatus[] = ['ok', 'unavailable', 'partial', 'fixture'];
 const sqliteBusyCodes = new Set([5, 6]); // SQLITE_BUSY and SQLITE_LOCKED, without extended bits.
+const officialArchiveDays = 30;
+const officialArchiveLimit = 100;
+const knownThreadLimit = 10;
 
 interface Group {
   id: string;
@@ -22,10 +28,14 @@ interface Group {
   pending: string[];
 }
 
-interface Candidate {
+interface EditorialItem {
   key: string;
-  fingerprint: string | null;
   item: Material;
+  cardId?: string;
+}
+
+function comparableText(item: Material): boolean {
+  return item.content_level === 'full' && item.kind !== 'video' && item.kind !== 'review';
 }
 
 // Python archives kept raw Unicode hosts and paths in item_key. Historical card IDs and
@@ -84,6 +94,8 @@ export class Digest {
     private readonly collect: Collect,
     private readonly summarize: Summarize,
     config: Config,
+    private readonly clock: () => Date = () => new Date(),
+    private readonly analyzeEditorial?: AnalyzeEditorial,
   ) {
     this.selection = new MaterialSelection(config);
     this.zone = config.timezone ?? defaultTimezone;
@@ -109,8 +121,15 @@ export class Digest {
         );
         CREATE INDEX IF NOT EXISTS items_release ON items (mode, released, first_seen);
         CREATE INDEX IF NOT EXISTS items_fingerprint ON items (mode, fingerprint);
-        CREATE TABLE IF NOT EXISTS official_content (
+        CREATE TABLE IF NOT EXISTS official_full_text (
           mode TEXT NOT NULL, fingerprint TEXT NOT NULL, PRIMARY KEY (mode, fingerprint)
+        );
+        CREATE TABLE IF NOT EXISTS official_materials (
+          mode TEXT NOT NULL, item_key TEXT NOT NULL, last_seen TEXT NOT NULL,
+          published INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (mode, item_key)
+        );
+        CREATE TABLE IF NOT EXISTS editorial_mirrors (
+          mode TEXT NOT NULL, item_key TEXT NOT NULL, fingerprint TEXT NOT NULL, PRIMARY KEY (mode, item_key)
         );
       `);
     } finally {
@@ -161,7 +180,7 @@ export class Digest {
   }
 
   run(date?: string): Promise<Release> {
-    const started = new Date();
+    const started = this.clock();
     const requested = date ?? (this.mode === 'demo' ? this.demoDate : undefined);
     if (requested !== undefined && !isDate(requested)) throw new RangeError('Укажите дату в формате ГГГГ-ММ-ДД.');
     const day = requested ?? localDate(started, this.zone);
@@ -170,7 +189,7 @@ export class Digest {
   }
 
   runScheduled(day: string): Promise<Release> | null {
-    const now = new Date();
+    const now = this.clock();
     if (day !== localDate(now, this.zone)) return null;
     const db = this.lock();
     try {
@@ -200,28 +219,58 @@ export class Digest {
     try {
       migrateItemKeys(db);
       const since = new Date(cutoff.getTime() - this.lookbackMs);
-      const xThreads = this.recentXThreads(db, day);
+      const xThreads = this.recentThreads(db, day, 'x');
+      const redditThreads = this.recentThreads(db, day, 'reddit');
       let incoming: Material[];
       let sources: SourceCheck[];
       try {
-        const [materials, checks] = await this.collect(since, xThreads);
+        const [materials, checks] = await this.collect(since, xThreads.roots, redditThreads.roots);
         incoming = [...materials];
         sources = checks.map(source => ({
           name: source.name || 'Источник',
           status: sourceStatuses.includes(source.status) ? source.status : 'unavailable',
           detail: source.detail || '',
         }));
+        if (this.mode === 'live') {
+          for (const source of sources) {
+            const name = sourceName(source.name);
+            const limited = (name === 'x' && xThreads.limited) || (name === 'reddit' && redditThreads.limited);
+            if (limited && (source.status === 'ok' || source.status === 'partial')) {
+              source.status = 'partial';
+              const detail = `из известных веток за 14 дней в проверку вошли только ${knownThreadLimit}`;
+              source.detail = [source.detail, detail].filter(Boolean).join(' · ');
+            }
+          }
+        }
       } catch {
         incoming = [];
         sources = [{ name: 'Сбор источников', status: 'unavailable', detail: 'Сбор завершился ошибкой.' }];
       }
-      this.storeItems(db, day, since, cutoff, incoming, xThreads);
+      const official = this.storeItems(db, day, since, cutoff, incoming, xThreads.roots);
 
       const previous = this.release(db, day);
       const cards = new Map((previous?.cards ?? []).map(card => [card.id, card]));
       let ai: Release['ai'] = { status: this.mode === 'demo' ? 'fixture' : 'idle', detail: '' };
+      const items = this.editorialItems(db, day, cards);
+      let plan: EditorialPlan | null = null;
+      let editorialFailed = false;
+      if (items.length && this.mode === 'live' && this.analyzeEditorial) {
+        try {
+          plan = await this.analyzeEditorial(items.map(({ item }) => item), official);
+          if (!Array.isArray(plan?.groups) || !Array.isArray(plan?.mirrors)) throw new SummaryError();
+          ai.status = 'ok';
+        } catch (error) {
+          editorialFailed = true;
+          ai = error instanceof QuotaExceeded
+            ? { status: 'quota', detail: error.message || 'Исчерпана квота ИИ.' }
+            : { status: 'unavailable', detail: 'Не удалось проанализировать материалы. Они ожидают повторной обработки.' };
+        }
+      }
+
+      const mirrors = plan && !editorialFailed ? this.removeEditorialMirrors(db, items, official, plan) : new Set<number>();
+      const groups = editorialFailed ? [] : this.groups(day, cards, items, mirrors, plan);
       const markReleased = db.prepare('UPDATE items SET released = ?, card_id = ? WHERE mode = ? AND item_key = ?');
-      for (const group of this.groups(db, day, cards)) {
+      for (const group of groups) {
         if (!group.pending.length) continue;
         try {
           cards.set(group.id, await this.summarizeGroup(group));
@@ -251,7 +300,7 @@ export class Digest {
       const orderedCards = [...cards.values()].sort((first, second) =>
         timestamp(second.published_at) - timestamp(first.published_at));
       const release: Release = {
-        date: day, checked_at: localStamp(new Date(), this.zone), status,
+        date: day, checked_at: localStamp(this.clock(), this.zone), status,
         sources, cards: orderedCards, ai,
       };
       db.prepare('INSERT OR REPLACE INTO releases (mode, day, status, count, payload) VALUES (?, ?, ?, ?, ?)')
@@ -264,62 +313,75 @@ export class Digest {
     }
   }
 
-  private recentXThreads(db: DatabaseSync, day: string): string[] {
-    const rows = db.prepare(`SELECT payload FROM items WHERE mode = ? AND item_key GLOB 'x:[0-9]*'
-      AND first_seen BETWEEN ? AND ? ORDER BY first_seen DESC, rowid DESC`).iterate(this.mode, shiftDate(day, -13), day);
-    const roots = new Set<string>();
+  private recentThreads(db: DatabaseSync, day: string, platform: 'x' | 'reddit') {
+    const pattern = platform === 'x' ? 'x:[0-9]*' : 'reddit:*';
+    const rows = db.prepare(`SELECT payload FROM items WHERE mode = ? AND item_key GLOB ?
+      AND first_seen BETWEEN ? AND ? ORDER BY first_seen DESC, rowid DESC`).iterate(this.mode, pattern, shiftDate(day, -13), day);
+    const roots = new Map<string, string>();
     for (const { payload } of rows) {
-      const root = threadKey(JSON.parse(payload as string));
-      if (root?.startsWith('x:')) roots.add(root.slice(2));
-      if (roots.size === 10) break;
+      const item = JSON.parse(payload as string) as Material;
+      const key = threadKey(item);
+      if (!key || roots.has(key)) continue;
+      const value = platform === 'x' ? key.slice(2) : redditThreadUrl(item);
+      if (!value) continue;
+      if (roots.size === knownThreadLimit) return { roots: [...roots.values()], limited: true };
+      roots.set(key, value);
     }
-    return [...roots];
-  }
-
-  private independentCandidates(db: DatabaseSync, since: Date, cutoff: Date, incoming: Material[]): Candidate[] {
-    const candidates: Candidate[] = [];
-    const rememberOfficial = db.prepare('INSERT OR IGNORE INTO official_content (mode, fingerprint) VALUES (?, ?)');
-    const knownOfficial = db.prepare('SELECT 1 FROM official_content WHERE mode = ? AND fingerprint = ?');
-    for (const item of incoming) {
-      const key = canonicalUrl(item.url);
-      const published = timestamp(item.published_at);
-      if (!key || !Number.isFinite(published) || published >= cutoff.getTime()) continue;
-      const hash = fingerprint(item);
-      if (this.selection.isOfficial(item)) {
-        if (hash) rememberOfficial.run(this.mode, hash);
-        continue;
-      }
-      if (published < since.getTime() || item.repost) continue;
-      if (item.target_url && !item.text?.trim() && this.selection.isOfficial({ url: item.target_url })) continue;
-      candidates.push({ key, item, fingerprint: hash });
-    }
-    return candidates.filter(candidate => !candidate.fingerprint || !knownOfficial.get(this.mode, candidate.fingerprint));
+    return { roots: [...roots.values()], limited: false };
   }
 
   private storeItems(
     db: DatabaseSync, day: string, since: Date, cutoff: Date, incoming: Material[], xThreads: readonly string[],
-  ): void {
-    const candidates = this.independentCandidates(db, since, cutoff, incoming);
+  ): Material[] {
+    const candidates: (EditorialItem & { hash: string | null })[] = [];
+    // Older official_content hashes do not record whether the original was only a snippet.
+    const rememberOfficial = db.prepare('INSERT OR IGNORE INTO official_full_text (mode, fingerprint) VALUES (?, ?)');
+    const rememberMaterial = db.prepare(`INSERT INTO official_materials (mode, item_key, last_seen, published, payload)
+      VALUES (?, ?, ?, ?, ?) ON CONFLICT (mode, item_key) DO UPDATE SET
+      last_seen = MAX(last_seen, excluded.last_seen), published = excluded.published, payload = excluded.payload`);
+    for (const item of incoming) {
+      const key = canonicalUrl(item.url);
+      const published = timestamp(item.published_at);
+      if (!key || !Number.isFinite(published) || published >= cutoff.getTime()) continue;
+      const hash = comparableText(item) ? fingerprint(item) : null;
+      if (this.selection.isOfficial(item)) {
+        if (hash) rememberOfficial.run(this.mode, hash);
+        if (hasEditorialText(item)) {
+          const { url, title, source, author, published_at, kind, content_level, text } = item;
+          rememberMaterial.run(this.mode, key, day, published, JSON.stringify({
+            url, title: title.slice(0, 500), source, author, published_at, kind,
+            content_level: (text?.length ?? 0) > 6_000 ? 'excerpt' : content_level, text: text?.slice(0, 6_000),
+          }));
+        }
+        continue;
+      }
+      if (published < since.getTime() || item.repost) continue;
+      if (item.target_url && !item.text?.trim() && this.selection.isOfficial({ url: item.target_url })) continue;
+      candidates.push({ key, item, hash });
+    }
+    const official = this.officialArchive(db, day, cutoff);
+
     const trusted = new Set(xThreads);
     const roots = new Map<string, Material>();
     const noKnownThreads = new Set<string>();
     for (const { key, item } of candidates) {
-      if (!key.startsWith('x:')) continue;
       const thread = threadKey(item);
-      if (!thread) continue;
-      if (this.selection.isRelevant(item, noKnownThreads)) trusted.add(thread.slice(2));
-      if (key === thread && !this.selection.hasExcludedTerms(item)) roots.set(key, item);
+      if (!thread || this.selection.hasExcludedTerms(item)) continue;
+      if (thread.startsWith('x:') && this.selection.isRelevant(item, noKnownThreads)) trusted.add(thread.slice(2));
+      if (key === thread) roots.set(key, item);
     }
     for (const key of roots.keys()) {
-      if (!trusted.has(key.slice(2))) roots.delete(key);
+      if (key.startsWith('x:') && !trusted.has(key.slice(2))) roots.delete(key);
     }
 
     const findItem = db.prepare('SELECT released, payload FROM items WHERE mode = ? AND item_key = ?');
     const updatePending = db.prepare('UPDATE items SET payload = ?, fingerprint = ? WHERE mode = ? AND item_key = ?');
-    const findCopy = db.prepare('SELECT 1 FROM items WHERE mode = ? AND fingerprint = ?');
+    const findCopies = db.prepare('SELECT payload FROM items WHERE mode = ? AND fingerprint = ?');
+    const findMirror = db.prepare('SELECT 1 FROM editorial_mirrors WHERE mode = ? AND item_key = ? AND fingerprint = ?');
     const insert = db.prepare('INSERT INTO items (mode, item_key, first_seen, fingerprint, payload) VALUES (?, ?, ?, ?, ?)');
     for (const candidate of candidates) {
-      const { key, fingerprint: hash } = candidate;
+      const { key, hash } = candidate;
+      if (hash && findMirror.get(this.mode, key, hash)) continue;
       const item = this.withThreadContext(db, candidate.item, key, roots);
       if (!this.selection.isRelevant(item, trusted)) continue;
       const existing = findItem.get(this.mode, key);
@@ -329,12 +391,33 @@ export class Digest {
         }
         continue;
       }
-      if (hash && words(item.text).length >= 120 && findCopy.get(this.mode, hash)) continue;
+      if (hash && words(item.text).length >= 120 && findCopies.all(this.mode, hash)
+        .some(row => comparableText(JSON.parse(row.payload as string)))) continue;
       insert.run(this.mode, key, day, hash, JSON.stringify(item));
     }
     // A later official result may identify a mirror still waiting for its summary.
-    db.prepare(`DELETE FROM items WHERE mode = ? AND released IS NULL AND fingerprint IN (
-      SELECT fingerprint FROM official_content WHERE mode = ?)`).run(this.mode, this.mode);
+    const pending = db.prepare(`SELECT item_key, fingerprint, payload FROM items WHERE mode = ? AND released IS NULL
+      AND first_seen <= ? AND fingerprint IS NOT NULL`);
+    const officialCopy = db.prepare('SELECT 1 FROM official_full_text WHERE mode = ? AND fingerprint = ?');
+    const remove = db.prepare('DELETE FROM items WHERE mode = ? AND item_key = ?');
+    const fullOriginals = official.filter(comparableText);
+    for (const row of pending.all(this.mode, day)) {
+      const item = JSON.parse(row.payload as string) as Material;
+      if (comparableText(item) && (officialCopy.get(this.mode, row.fingerprint)
+        || fullOriginals.some(original => almostCopy(item, original)))) remove.run(this.mode, row.item_key);
+    }
+    return official;
+  }
+
+  private officialArchive(db: DatabaseSync, day: string, cutoff: Date): Material[] {
+    const oldest = shiftDate(day, 1 - officialArchiveDays);
+    db.prepare('DELETE FROM official_materials WHERE mode = ? AND last_seen < ?').run(this.mode, oldest);
+    db.prepare(`DELETE FROM official_materials WHERE mode = ? AND item_key IN (
+      SELECT item_key FROM official_materials WHERE mode = ? ORDER BY last_seen DESC, published DESC, item_key
+      LIMIT -1 OFFSET ?)`).run(this.mode, this.mode, officialArchiveLimit);
+    return db.prepare(`SELECT payload FROM official_materials WHERE mode = ? AND last_seen <= ? AND published < ?
+      ORDER BY last_seen DESC, published DESC, item_key`).all(this.mode, day, cutoff.getTime())
+      .map(row => JSON.parse(row.payload as string) as Material);
   }
 
   private withThreadContext(db: DatabaseSync, item: Material, key: string, roots: Map<string, Material>): Material {
@@ -356,36 +439,90 @@ export class Digest {
     return { ...item, links };
   }
 
-  private groups(db: DatabaseSync, day: string, cards: Map<string, Card>): Group[] {
-    const groups = new Map<string, Group>([...cards.keys()].map(id => [id, { id, items: [], pending: [] }]));
-    const released = db.prepare('SELECT card_id, payload FROM items WHERE mode = ? AND released = ? ORDER BY rowid');
-    for (const row of released.iterate(this.mode, day)) {
-      groups.get(row.card_id as string)?.items.push(JSON.parse(row.payload as string));
-    }
-
+  private editorialItems(db: DatabaseSync, day: string, cards: Map<string, Card>): EditorialItem[] {
     const pending = db.prepare(`SELECT item_key, payload FROM items
       WHERE mode = ? AND released IS NULL AND first_seen <= ? ORDER BY first_seen, rowid`);
-    for (const row of pending.iterate(this.mode, day)) {
-      const item = JSON.parse(row.payload as string) as Material;
-      const itemKey = row.item_key as string;
-      let group = this.matchingGroup(item, [...groups.values()]);
+    const items: EditorialItem[] = pending.all(this.mode, day).map(row => ({
+      key: row.item_key as string, item: JSON.parse(row.payload as string) as Material,
+    }));
+    if (!items.length || !cards.size) return items;
+
+    const released = db.prepare('SELECT item_key, card_id, payload FROM items WHERE mode = ? AND released = ? ORDER BY rowid');
+    for (const row of released.iterate(this.mode, day)) {
+      const cardId = row.card_id as string;
+      if (cards.has(cardId)) items.push({ key: row.item_key as string, cardId, item: JSON.parse(row.payload as string) });
+    }
+    return items;
+  }
+
+  private removeEditorialMirrors(
+    db: DatabaseSync, items: EditorialItem[], official: Material[], plan: EditorialPlan,
+  ): Set<number> {
+    const mirrors = new Set<number>();
+    const remember = db.prepare('INSERT OR REPLACE INTO editorial_mirrors (mode, item_key, fingerprint) VALUES (?, ?, ?)');
+    const remove = db.prepare('DELETE FROM items WHERE mode = ? AND item_key = ? AND released IS NULL');
+    for (const mirror of plan.mirrors) {
+      if (!Number.isInteger(mirror?.candidate) || !Number.isInteger(mirror?.official)) continue;
+      const candidate = items[mirror.candidate];
+      const original = official[mirror.official];
+      if (!candidate || candidate.cardId || !original || mirrors.has(mirror.candidate)
+        || !comparableText(candidate.item) || !hasEditorialText(candidate.item) || !hasEditorialText(original)) continue;
+      remember.run(this.mode, candidate.key, fingerprint(candidate.item));
+      remove.run(this.mode, candidate.key);
+      mirrors.add(mirror.candidate);
+    }
+    return mirrors;
+  }
+
+  private groups(
+    day: string, cards: Map<string, Card>, items: EditorialItem[], mirrors: Set<number>, plan: EditorialPlan | null,
+  ): Group[] {
+    const groups = new Map<string, Group>();
+    const owners = new Map<number, Group>();
+    const records = items.map((record, index) => ({ ...record, index }));
+    const active = [...records.filter(record => record.cardId),
+      ...records.filter(record => !record.cardId && !mirrors.has(record.index))];
+    for (const { key, item, cardId, index } of active) {
+      let group = cardId ? groups.get(cardId) : this.matchingGroup(item, [...groups.values()], !plan);
       if (!group) {
-        const id = createHash('sha256').update(`${day}|${itemKey}`).digest('hex').slice(0, 20);
+        const id = cardId ?? createHash('sha256').update(`${day}|${key}`).digest('hex').slice(0, 20);
         group = { id, items: [], pending: [] };
         groups.set(id, group);
       }
+      owners.set(index, group);
       group.items.push(item);
-      group.pending.push(itemKey);
+      if (!cardId) group.pending.push(key);
+    }
+
+    // Keep an existing card ID when adding evidence to today's release. A new item cannot
+    // retrospectively merge two cards, and overlapping plans cannot build a chain of topics.
+    const merged = new Set<Group>();
+    for (const cluster of plan?.groups ?? []) {
+      if (!Array.isArray(cluster) || cluster.some(index => !Number.isInteger(index) || index < 0 || index >= items.length)) continue;
+      const indices = [...new Set(cluster)].filter(index => !mirrors.has(index)).sort((left, right) => left - right);
+      if (new Set(indices.map(index => materialPlatform(items[index].item))).size < 2) continue;
+      const members = [...new Set(indices.map(index => owners.get(index)!))];
+      const published = members.filter(group => cards.has(group.id));
+      if (members.length < 2 || published.length > 1 || members.some(group => merged.has(group))) continue;
+      const target = published[0] ?? members[0];
+      for (const group of members) {
+        merged.add(group);
+        if (group === target) continue;
+        target.items.push(...group.items);
+        target.pending.push(...group.pending);
+        groups.delete(group.id);
+      }
     }
     return [...groups.values()];
   }
 
-  private matchingGroup(item: Material, groups: Group[]): Group | undefined {
+  private matchingGroup(item: Material, groups: Group[], useConfiguredTopic: boolean): Group | undefined {
     const thread = threadKey(item);
     if (thread) {
       const match = groups.find(group => group.items.some(other => threadKey(other) === thread));
       if (match) return match;
     }
+    if (!useConfiguredTopic) return undefined;
     const topic = this.selection.topic(item);
     if (!topic) return undefined;
     const source = sourceName(item.source);
@@ -400,6 +537,16 @@ export class Digest {
     const title = typeof result?.title === 'string' ? result.title.trim() : '';
     const summary = typeof result?.summary === 'string' ? result.summary.trim() : '';
     if (!title || !summary) throw new SummaryError();
+
+    const videos = new Set(group.items.filter(item => item.kind === 'video').map(item => canonicalUrl(item.url)));
+    for (const index of result.video_link_ids ?? []) {
+      if (!Number.isInteger(index) || index < 0 || index >= links.length) continue;
+      const link = links[index];
+      const key = canonicalUrl(link.url);
+      if (!key || (!/^youtube:[^:]+$/.test(key) && !videos.has(key))) continue;
+      link.content_level = 'full';
+      link.content_basis = 'video';
+    }
 
     const claims: Card['claims'] = [];
     for (const claim of result.claims ?? []) {
@@ -416,7 +563,8 @@ export class Digest {
     const card: Card = {
       id: group.id, title, summary, claims, links,
       kind: first.kind && kinds.includes(first.kind) ? first.kind : 'article',
-      content_level: contentLevels[Math.max(...group.items.map(quality))],
+      content_level: links.some(link => link.content_basis === 'video')
+        ? 'full' : contentLevels[Math.max(...group.items.map(quality))],
       published_at: latest.published_at,
     };
     if (latest.date_basis === 'updated') card.date_basis = latest.date_basis;

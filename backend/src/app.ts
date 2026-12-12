@@ -4,13 +4,14 @@ import {
 } from '@nestjs/common';
 import { Cron, ScheduleModule } from '@nestjs/schedule';
 import { Digest, RunBusy } from './digest';
-import { buildCollect, buildSummarize } from './integrations';
+import { buildAnalyzeEditorial, buildCollect, buildSummarize } from './integrations';
 import { DIGEST_SETTINGS, type Settings } from './settings';
 import { dueDate, isDate, shiftDate } from './time';
 
 export function createDigest(settings: Settings): Digest {
   const { databasePath, mode, config, fixturePath } = settings;
-  return new Digest(databasePath, mode, buildCollect(mode, config, fixturePath), buildSummarize(mode, config), config);
+  return new Digest(databasePath, mode, buildCollect(mode, config, fixturePath), buildSummarize(mode, config), config,
+    undefined, buildAnalyzeEditorial(mode, config));
 }
 
 @Injectable()

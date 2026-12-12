@@ -64,6 +64,45 @@ export function quality(item: Material): number {
   return level >= 0 ? level : Number(Boolean(item.text));
 }
 
+export function materialPlatform(item: Material): string {
+  const url = webUrl(item.url);
+  return url ? platform(url) ?? host(url) : sourceName(item.source);
+}
+
+export function hasEditorialText(item: Material): boolean {
+  return quality(item) > 0 && Boolean(fingerprint(item));
+}
+
+export function almostCopy(item: Material, official: Material): boolean {
+  if (item.kind === 'review') return false;
+  const boilerplate = /(?: (?:read more|continue reading|читайте далее|читать полностью))+$/;
+  const compared = words(item.text).replace(boilerplate, '').split(' ');
+  const original = words(official.text).replace(boilerplate, '').split(' ');
+  if (compared.length !== original.length || original.length < 20 || new Set(original).size < 12) return false;
+
+  const differences = compared.map((token, index) => token === original[index] ? -1 : index).filter(index => index >= 0);
+  if (!differences.length) return true;
+  if (differences.length > 1) return false;
+  const [index] = differences;
+  const [shorter, longer] = [compared[index], original[index]].sort((left, right) => left.length - right.length);
+  // A repeated letter can be a typo. Keep other substitutions for editorial review.
+  return shorter.length >= 7 && longer.length - shorter.length === 1
+    && [...longer.matchAll(/([\p{L}])(?=\1)/gu)].some(match =>
+      longer.slice(0, match.index) + longer.slice(match.index + match[0].length) === shorter);
+}
+
+export function redditThreadUrl(item: Material): string | null {
+  const key = threadKey(item);
+  if (!key || !/^reddit:[a-z0-9]+$/.test(key)) return null;
+  for (const candidate of [item.thread_url, item.url, ...(item.links ?? []).map(link => link.url)]) {
+    const url = webUrl(candidate);
+    if (url && canonicalUrl(url.href) === key && /\/comments\/[a-z\d]+(?:\/|$)/i.test(url.pathname)) {
+      return `https://www.reddit.com${url.pathname}`;
+    }
+  }
+  return `https://www.reddit.com/comments/${key.slice(7)}/`;
+}
+
 function terms(values: readonly string[]): string[] {
   return values.map(words).filter(Boolean);
 }

@@ -8,6 +8,7 @@ export interface PublicationLink {
   published_at?: string;
   date_basis?: "updated";
   content_level?: "title" | "excerpt" | "full";
+  content_basis?: "video";
 }
 
 export interface Claim {
